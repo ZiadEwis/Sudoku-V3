@@ -13,18 +13,47 @@ public class GameGenerator {
   private final StorageManager storage;
 
   public GameGenerator(SudokuVerifier verifier, StorageManager storage) {
-
+    this.verifier = verifier;
+    this.storage = storage;
   }
 
   public void generateFromSolved(int[][] sourceSolution) throws SolutionInvalidException, IOException {
+    SudokuVerifier.VerificationResult result = verifier.verify(sourceSolution);
+    if (result.getState() != VerificationState.VALID)
+      throw new SolutionInvalidException(
+          "Source solution is " + result.getState() + ": " + result.toFormattedString());
 
+    RandomPairs randomPairs = new RandomPairs();
+
+    // easy
+    int[][] easyBoard = cloneBoard(sourceSolution);
+    removeCells(easyBoard, randomPairs.generateDistinctPairs(DifficultyEnum.EASY.getCellsToRemove()));
+    storage.saveGame(DifficultyEnum.EASY, easyBoard);
+
+    // medium
+    int[][] mediumBoard = cloneBoard(sourceSolution);
+    removeCells(mediumBoard, randomPairs.generateDistinctPairs(DifficultyEnum.MEDIUM.getCellsToRemove()));
+    storage.saveGame(DifficultyEnum.MEDIUM, mediumBoard);
+
+    // hard
+    int[][] hardBoard = cloneBoard(sourceSolution);
+    removeCells(hardBoard, randomPairs.generateDistinctPairs(DifficultyEnum.HARD.getCellsToRemove()));
+    storage.saveGame(DifficultyEnum.HARD, hardBoard);
   }
 
   private void removeCells(int[][] board, List<int[]> positions) {
-
+    for (int[] pos : positions) {
+      int row = pos[0];
+      int col = pos[1];
+      board[row][col] = 0;
+    }
   }
 
   private int[][] cloneBoard(int[][] original) {
-    return null;
+    int[][] clone = new int[9][9];
+    for (int row = 0; row < 9; row++) {
+      System.arraycopy(original[row], 0, clone[row], 0, 9);
+    }
+    return clone;
   }
 }

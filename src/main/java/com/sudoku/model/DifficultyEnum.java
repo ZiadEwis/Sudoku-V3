@@ -16,6 +16,6 @@ public enum DifficultyEnum {
   }
 
   public String getFolderName() {
-    return null;
+    return this.name().toLowerCase();
   }
 }
