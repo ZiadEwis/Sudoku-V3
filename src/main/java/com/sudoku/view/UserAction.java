@@ -31,6 +31,5 @@ public class UserAction {
 
   @Override
   public String toString() {
-    return null;
-  }
+    return String.format("(%d, %d, %d, %d)", row, col, newValue, oldValue);  }
 }
