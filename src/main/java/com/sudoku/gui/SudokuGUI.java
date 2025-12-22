@@ -37,7 +37,7 @@ public class SudokuGUI extends JFrame {
   private JButton solveButton;
   private JButton undoButton;
   
-  // DATA
+  
   private int[][] currentBoard;
   private int[][] initialBoard; 
   private char currentDifficulty;
@@ -234,8 +234,7 @@ public class SudokuGUI extends JFrame {
                 } catch (IOException ex) {
                   showError("Failed to log move: " + ex.getMessage());
                 }
-                // No longer need to check count to disable button
-                // updateSolveButton(); 
+                // updateSolveButton
               }
             }
           });
@@ -270,7 +269,7 @@ public class SudokuGUI extends JFrame {
     solveButton.addActionListener(e -> solveGame());
     undoButton.addActionListener(e -> undoMove());
 
-    // --- FIX: Button is ALWAYS enabled now ---
+    // SOLVE Button is ALWAYS enabled now 
     solveButton.setEnabled(true);
 
     panel.add(verifyButton);
@@ -316,7 +315,7 @@ public class SudokuGUI extends JFrame {
     }
   }
 
-  // --- FIX: Check for errors inside solveGame instead of disabling button ---
+  // Check for errors inside solveGame instead of disabling button
   private void solveGame() {
     try {
       int[][] solution = controller.solveGame(currentBoard);
@@ -330,7 +329,7 @@ public class SudokuGUI extends JFrame {
       }
       JOptionPane.showMessageDialog(this, "Solution found and applied!", "Solved", JOptionPane.INFORMATION_MESSAGE);
     } catch (InvalidGameException e) {
-      // This will now show the user WHY it failed (e.g. "Requires exactly 5 empty cells")
+      // This will now show the user WHY it failed 
       showError("Cannot solve: " + e.getMessage());
     }
   }
