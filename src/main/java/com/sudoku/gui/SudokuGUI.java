@@ -1,16 +1,34 @@
 package com.sudoku.gui;
 
-import com.sudoku.view.Controllable;
-import com.sudoku.view.UserAction;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.GridLayout;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.io.IOException;
+
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JFileChooser;
+import javax.swing.JFrame;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+
 import com.sudoku.adapter.ControllerAdapter;
 import com.sudoku.controller.SudokuController;
-import com.sudoku.exception.*;
-
-import javax.swing.*;
-import java.awt.*;
-import java.awt.event.*;
-import java.io.File;
-import java.io.IOException;
+import com.sudoku.exception.InvalidGameException;
+import com.sudoku.exception.NotFoundException;
+import com.sudoku.exception.SolutionInvalidException;
+import com.sudoku.view.Controllable;
+import com.sudoku.view.UserAction;
 
 public class SudokuGUI extends JFrame {
   private Controllable controller;
@@ -18,37 +36,77 @@ public class SudokuGUI extends JFrame {
   private JButton verifyButton;
   private JButton solveButton;
   private JButton undoButton;
+  
+  // DATA
   private int[][] currentBoard;
+  private int[][] initialBoard; 
   private char currentDifficulty;
 
   public SudokuGUI() {
-    super("Sudoku Challenge - Lab 10");
-    
     this.controller = new ControllerAdapter(new SudokuController());
-    this.cells = new JTextField[9][9];
-    
-    setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
-    setSize(640, 720); 
+
+    setTitle("Sudoku Game - Lab 10");
+    setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+    setSize(600, 700);
     setLocationRelativeTo(null);
-    
-    SwingUtilities.invokeLater(this::initializeGame);
+
+    // Save automatically when closing the window
+    addWindowListener(new WindowAdapter() {
+        @Override
+        public void windowClosing(WindowEvent e) {
+            forceSave();
+        }
+    });
+
+    initializeGame();
+  }
+
+  // Helper to force save the board state
+  private void forceSave() {
+      if (currentBoard == null || cells == null) return;
+      
+      for (int r = 0; r < 9; r++) {
+          for (int c = 0; c < 9; c++) {
+              if (cells[r][c] != null) {
+                  try {
+                      String text = cells[r][c].getText().trim();
+                      int val = text.isEmpty() ? 0 : Integer.parseInt(text);
+                      currentBoard[r][c] = val;
+                  } catch (NumberFormatException ex) {
+                      // Ignore invalid inputs on close
+                  }
+              }
+          }
+      }
+      
+      try {
+          controller.updateCurrentGame(currentBoard);
+      } catch (IOException ex) {
+          ex.printStackTrace();
+      }
   }
 
   private void initializeGame() {
-    boolean[] state = controller.getCatalog();
-    boolean isGameInProgress = state[0];
-    boolean areTemplatesLoaded = state[1];
+    boolean[] catalog = controller.getCatalog();
+    boolean hasCurrent = catalog[0];
+    boolean hasAllModes = catalog[1];
 
     try {
-      if (!areTemplatesLoaded) {
-        askForSourceFile();
-        areTemplatesLoaded = true; 
-      }
+      if (hasCurrent) {
+        int response = JOptionPane.showConfirmDialog(this,
+            "An unfinished game was found. Do you want to continue it?",
+            "Resume Game", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
 
-      if (isGameInProgress) {
-        loadGame('c');
-      } else {
+        if (response == JOptionPane.YES_OPTION) {
+          loadGame('c');
+        } else {
+          if (hasAllModes) askDifficulty();
+          else askForSourceFile();
+        }
+      } else if (hasAllModes) {
         askDifficulty();
+      } else {
+        askForSourceFile();
       }
     } catch (Exception e) {
       showError("Initialization failed: " + e.getMessage());
@@ -57,232 +115,238 @@ public class SudokuGUI extends JFrame {
   }
 
   private void askDifficulty() {
-    Object[] levels = {"Easy", "Medium", "Hard"};
-    
-    int result = JOptionPane.showOptionDialog(
-        this, 
-        "Choose your puzzle difficulty:", 
-        "New Game", 
-        JOptionPane.YES_NO_CANCEL_OPTION, 
-        JOptionPane.QUESTION_MESSAGE, 
-        null, 
-        levels, 
-        levels[0]
-    );
+    String[] options = { "Easy", "Medium", "Hard" };
+    int choice = JOptionPane.showOptionDialog(this, "Select difficulty level:",
+        "Choose Difficulty", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE,
+        null, options, options[0]);
 
-    char[] codes = {'e', 'm', 'h'};
-    
-    if (result >= 0 && result < codes.length) {
+    try {
+      switch (choice) {
+        case 0: loadGame('e'); break;
+        case 1: loadGame('m'); break;
+        case 2: loadGame('h'); break;
+        default: System.exit(0);
+      }
+    } catch (NotFoundException e) {
+      showError("Failed to load game: " + e.getMessage());
+      System.exit(1);
+    }
+  }
+
+  private void askForSourceFile() {
+    JFileChooser fileChooser = new JFileChooser();
+    fileChooser.setDialogTitle("Select Solved Sudoku File");
+    int result = fileChooser.showOpenDialog(this);
+    if (result == JFileChooser.APPROVE_OPTION) {
+      String path = fileChooser.getSelectedFile().getAbsolutePath();
       try {
-        loadGame(codes[result]);
-      } catch (NotFoundException e) {
-        showError("Selected difficulty not available.");
+        controller.driveGames(path);
+        JOptionPane.showMessageDialog(this, "Games generated successfully!", "Success", JOptionPane.INFORMATION_MESSAGE);
+        askDifficulty();
+      } catch (SolutionInvalidException e) {
+        showError("Invalid source solution: " + e.getMessage());
+        System.exit(1);
       }
     } else {
       System.exit(0);
     }
   }
 
-  private void askForSourceFile() {
-    while (true) {
-      JFileChooser fc = new JFileChooser(System.getProperty("user.dir"));
-      if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
-        System.exit(0);
-      }
-
-      try {
-        controller.driveGames(fc.getSelectedFile().getAbsolutePath());
-        JOptionPane.showMessageDialog(this, "Game templates generated.");
-        break; // Exit loop on success
-      } catch (SolutionInvalidException e) {
-        showError("Invalid source file. Please select a valid Sudoku solution.");
-      }
-    }
-  }
-
   private void loadGame(char level) throws NotFoundException {
-    currentDifficulty = level;
     currentBoard = controller.getGame(level);
-    
-    if (isVisible()) setVisible(false);
+    currentDifficulty = level;
+
+    if (level == 'c') {
+        try {
+            initialBoard = controller.getGame('i'); 
+        } catch (Exception e) {
+            initialBoard = currentBoard; 
+        }
+    } else {
+        initialBoard = currentBoard;
+    }
+
     buildUI();
-    setVisible(true);
   }
 
   private void buildUI() {
     getContentPane().removeAll();
-    
-    ((JPanel) getContentPane()).setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-    setLayout(new BorderLayout(10, 10));
+    setLayout(new BorderLayout());
 
-    add(createGridPanel(), BorderLayout.CENTER);
-    add(createControlPanel(), BorderLayout.SOUTH);
-    
+    JPanel gridPanel = createGridPanel();
+    add(gridPanel, BorderLayout.CENTER);
+
+    JPanel controlPanel = createControlPanel();
+    add(controlPanel, BorderLayout.SOUTH);
+
     revalidate();
+    repaint();
+    setVisible(true);
   }
 
   private JPanel createGridPanel() {
-    JPanel grid = new JPanel(new GridLayout(9, 9));
-    
-    for (int r = 0; r < 9; r++) {
-      for (int c = 0; c < 9; c++) {
-        JTextField f = new JTextField();
-        cells[r][c] = f;
-        
-        int top = (r % 3 == 0) ? 2 : 1;
-        int left = (c % 3 == 0) ? 2 : 1;
-        int bottom = (r == 8) ? 2 : 0;
-        int right = (c == 8) ? 2 : 0; 
-        
-        f.setBorder(BorderFactory.createMatteBorder(top, left, bottom, right, Color.BLACK));
-        f.setHorizontalAlignment(JTextField.CENTER);
-        f.setFont(new Font("Monospaced", Font.BOLD, 22));
+    JPanel panel = new JPanel(new GridLayout(9, 9, 2, 2));
+    panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+    panel.setBackground(Color.BLACK);
 
-        int val = currentBoard[r][c];
-        if (val != 0) {
-          f.setText(String.valueOf(val));
-          f.setEditable(false);
-          f.setBackground(Color.LIGHT_GRAY);
+    cells = new JTextField[9][9];
+
+    for (int row = 0; row < 9; row++) {
+      for (int col = 0; col < 9; col++) {
+        JTextField cell = new JTextField();
+        cell.setHorizontalAlignment(JTextField.CENTER);
+        cell.setFont(new Font("Arial", Font.BOLD, 20));
+
+        int currentValue = currentBoard[row][col];
+        int initialValue = (initialBoard != null) ? initialBoard[row][col] : currentValue;
+
+        if (initialValue != 0) {
+          cell.setText(String.valueOf(currentValue));
+          cell.setEditable(false);
+          cell.setBackground(Color.LIGHT_GRAY);
         } else {
-          f.setBackground(Color.WHITE);
-          final int row = r;
-          final int col = c;
-          
-          f.addFocusListener(new FocusAdapter() {
+          if (currentValue != 0) {
+             cell.setText(String.valueOf(currentValue));
+          } else {
+             cell.setText("");
+          }
+          cell.setBackground(Color.WHITE);
+          cell.setEditable(true);
+
+          final int r = row;
+          final int c = col;
+
+          cell.addFocusListener(new FocusAdapter() {
+            private String oldValue = "";
+            @Override
+            public void focusGained(FocusEvent e) { oldValue = cell.getText(); }
             @Override
             public void focusLost(FocusEvent e) {
-              try {
-                String txt = f.getText().trim();
-                int n = txt.isEmpty() ? 0 : Integer.parseInt(txt);
-                int old = currentBoard[row][col];
-                
-                if (n != old) {
-                  controller.logUserAction(new UserAction(row, col, n, old));
-                  currentBoard[row][col] = n;
+              String newValue = cell.getText().trim();
+              if (!newValue.equals(oldValue)) {
+                int oldVal = oldValue.isEmpty() ? 0 : Integer.parseInt(oldValue);
+                int newVal = newValue.isEmpty() ? 0 : Integer.parseInt(newValue);
+                currentBoard[r][c] = newVal;
+                try {
+                  UserAction action = new UserAction(r, c, newVal, oldVal);
+                  controller.logUserAction(action);
                   controller.updateCurrentGame(currentBoard);
-                  updateSolveButton();
+                } catch (IOException ex) {
+                  showError("Failed to log move: " + ex.getMessage());
                 }
-              } catch (Exception ex) {
-                f.setText(currentBoard[row][col] == 0 ? "" : String.valueOf(currentBoard[row][col]));
+                // No longer need to check count to disable button
+                // updateSolveButton(); 
               }
             }
           });
           
-          f.addKeyListener(new KeyAdapter() {
+          cell.addKeyListener(new KeyAdapter() {
+            @Override
             public void keyTyped(KeyEvent e) {
-               char k = e.getKeyChar();
-               if (k < '1' || k > '9' || f.getText().length() > 0) {
-                   e.consume();
-               }
+              char c = e.getKeyChar();
+              if (!Character.isDigit(c) || c == '0') { e.consume(); }
             }
           });
         }
-        grid.add(f);
+
+        int top = (row % 3 == 0) ? 3 : 1;
+        int left = (col % 3 == 0) ? 3 : 1;
+        cell.setBorder(BorderFactory.createMatteBorder(top, left, 1, 1, Color.BLACK));
+
+        cells[row][col] = cell;
+        panel.add(cell);
       }
     }
-    return grid;
+    return panel;
   }
 
   private JPanel createControlPanel() {
-    JPanel box = new JPanel();
-    box.setLayout(new BoxLayout(box, BoxLayout.X_AXIS));
-    
-    verifyButton = new JButton("Validate");
-    solveButton = new JButton("Reveal");
+    JPanel panel = new JPanel(new FlowLayout());
+    verifyButton = new JButton("Verify");
+    solveButton = new JButton("Solve");
     undoButton = new JButton("Undo");
-
-    box.add(Box.createHorizontalGlue());
-    box.add(verifyButton);
-    box.add(Box.createHorizontalStrut(20));
-    box.add(solveButton);
-    box.add(Box.createHorizontalStrut(20));
-    box.add(undoButton);
-    box.add(Box.createHorizontalGlue());
 
     verifyButton.addActionListener(e -> verifyGame());
     solveButton.addActionListener(e -> solveGame());
     undoButton.addActionListener(e -> undoMove());
 
-    updateSolveButton();
-    return box;
-  }
+    // --- FIX: Button is ALWAYS enabled now ---
+    solveButton.setEnabled(true);
 
-  private void updateSolveButton() {
-    int count = 0;
-    for (int i = 0; i < 9; i++) {
-        for (int j = 0; j < 9; j++) {
-            if (currentBoard[i][j] == 0) count++;
-        }
-    }
-    // Only allow auto-solve when near the end (<= 5 empty)
-    solveButton.setEnabled(count <= 5);
+    panel.add(verifyButton);
+    panel.add(solveButton);
+    panel.add(undoButton);
+    return panel;
   }
 
   private void verifyGame() {
-    boolean[][] status = controller.verifyGame(currentBoard);
-    boolean hasErrors = false;
+    boolean[][] validCells = controller.verifyGame(currentBoard);
     boolean isComplete = true;
+    for (int[] row : currentBoard) {
+        for (int val : row) if (val == 0) isComplete = false;
+    }
 
-    for (int i = 0; i < 9; i++) {
-      for (int j = 0; j < 9; j++) {
-        JTextField cell = cells[i][j];
-        if (currentBoard[i][j] == 0) isComplete = false;
-
-        if (status[i][j]) {
-            cell.setBackground(Color.PINK);
-            hasErrors = true;
-        } else {
-            // Restore default color
-            cell.setBackground(cell.isEditable() ? Color.WHITE : Color.LIGHT_GRAY);
+    boolean hasInvalid = false;
+    for (int row = 0; row < 9; row++) {
+      for (int col = 0; col < 9; col++) {
+        if (!validCells[row][col]) {
+          cells[row][col].setBackground(Color.RED);
+          hasInvalid = true;
+        } else if (cells[row][col].isEditable()) {
+          cells[row][col].setBackground(Color.WHITE);
         }
       }
     }
 
-    if (!hasErrors && isComplete) {
-      try {
-        controller.markGameComplete(currentDifficulty);
-        JOptionPane.showMessageDialog(this, "Success! Puzzle Solved.");
-      } catch (IOException e) {
-        showError("Save error: " + e.getMessage());
+    if (isComplete) {
+      if (!hasInvalid) {
+        try {
+          controller.markGameComplete(currentDifficulty);
+          JOptionPane.showMessageDialog(this, "Congratulations! Puzzle solved correctly!", "Success", JOptionPane.INFORMATION_MESSAGE);
+          System.exit(0);
+        } catch (IOException e) {
+          showError("Failed to mark game complete: " + e.getMessage());
+        }
+      } else {
+        showError("Board is complete but contains errors!");
       }
-    } else if (hasErrors) {
-      JOptionPane.showMessageDialog(this, "Errors found (highlighted).", "Check", JOptionPane.WARNING_MESSAGE);
     } else {
-      JOptionPane.showMessageDialog(this, "No errors found yet.");
+      if (hasInvalid) showError("Board contains errors (marked in red)");
+      else JOptionPane.showMessageDialog(this, "Board is valid so far. Keep going!", "Verification", JOptionPane.INFORMATION_MESSAGE);
     }
   }
 
+  // --- FIX: Check for errors inside solveGame instead of disabling button ---
   private void solveGame() {
     try {
-      int[][] solved = controller.solveGame(currentBoard);
-      
-      for (int k = 0; k < 81; k++) {
-        int r = k / 9;
-        int c = k % 9;
-        currentBoard[r][c] = solved[r][c];
-        cells[r][c].setText(String.valueOf(solved[r][c]));
+      int[][] solution = controller.solveGame(currentBoard);
+      for (int[] entry : solution) {
+        int row = entry[0];
+        int col = entry[1];
+        int value = entry[2];
+        currentBoard[row][col] = value;
+        cells[row][col].setText(String.valueOf(value));
+        cells[row][col].setBackground(Color.GREEN);
       }
-      
-      controller.markGameComplete(currentDifficulty);
-    } catch (Exception e) {
+      JOptionPane.showMessageDialog(this, "Solution found and applied!", "Solved", JOptionPane.INFORMATION_MESSAGE);
+    } catch (InvalidGameException e) {
+      // This will now show the user WHY it failed (e.g. "Requires exactly 5 empty cells")
       showError("Cannot solve: " + e.getMessage());
     }
   }
 
   private void undoMove() {
     try {
-      int[] action = controller.undoLastMove();
-      if (action != null) {
-        int r = action[0];
-        int c = action[1];
-        int prevVal = action[3];
-
-        currentBoard[r][c] = prevVal;
-        cells[r][c].setText(prevVal == 0 ? "" : String.valueOf(prevVal));
-        
-        controller.updateCurrentGame(currentBoard);
-        updateSolveButton();
+      int[] moveData = controller.undoLastMove();
+      if (moveData == null) {
+        showError("No moves to undo");
+        return;
       }
+      int x = moveData[0], y = moveData[1], oldValue = moveData[3];
+      currentBoard[x][y] = oldValue;
+      if (oldValue == 0) cells[x][y].setText("");
+      else cells[x][y].setText(String.valueOf(oldValue));
+      controller.updateCurrentGame(currentBoard);
     } catch (IOException e) {
       showError("Undo failed: " + e.getMessage());
     }
@@ -293,6 +357,6 @@ public class SudokuGUI extends JFrame {
   }
 
   public static void main(String[] args) {
-    new SudokuGUI();
+    SwingUtilities.invokeLater(() -> new SudokuGUI());
   }
 }

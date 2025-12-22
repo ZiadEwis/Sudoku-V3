@@ -1,107 +1,107 @@
 package com.sudoku.controller;
 
-import com.sudoku.facade.Viewable;
-import com.sudoku.model.*;
-import com.sudoku.exception.*;
-import com.sudoku.logic.*;
-import com.sudoku.solver.*;
-import com.sudoku.storage.StorageManager;
 import java.io.IOException;
 
+import com.sudoku.exception.InvalidGameException;
+import com.sudoku.exception.NotFoundException;
+import com.sudoku.exception.SolutionInvalidException;
+import com.sudoku.facade.Viewable;
+import com.sudoku.logic.GameGenerator;
+import com.sudoku.logic.SudokuVerifier;
+import com.sudoku.model.Catalog;
+import com.sudoku.model.DifficultyEnum;
+import com.sudoku.model.Game;
+import com.sudoku.solver.SudokuSolver;
+import com.sudoku.storage.StorageManager;
+
 public class SudokuController implements Viewable {
-    private final SudokuVerifier verifier;
-    private final SudokuSolver solver;
-    private final GameGenerator generator;
-    private final StorageManager storage;
+  private final SudokuVerifier verifier;
+  private final SudokuSolver solver;
+  private final GameGenerator generator;
+  private final StorageManager storage;
 
-    public SudokuController() {
-        this.verifier = new SudokuVerifier();
-        this.storage = new StorageManager();
+  public SudokuController() {
+    this.verifier = new SudokuVerifier();
+    this.solver = new SudokuSolver(verifier);
+    this.storage = new StorageManager();
+    this.generator = new GameGenerator(verifier, storage);
+  }
 
-        this.solver = new SudokuSolver(verifier);
-        this.generator = new GameGenerator(verifier, storage);
+  @Override
+  public Catalog getCatalog() {
+    boolean hasCurrent = storage.hasCurrentGame();
+    boolean hasAllModes = storage.hasAllDifficulties();
+    return new Catalog(hasCurrent, hasAllModes);
+  }
+
+  @Override
+  public Game getGame(DifficultyEnum level) throws NotFoundException {
+    try {
+      int[][] board = storage.loadGame(level);
+      return new Game(board);
+    } catch (IOException e) {
+      throw new NotFoundException("No game found for difficulty: " + level);
     }
+  }
 
-    @Override
-    public Catalog getCatalog() {
-        boolean resumeAvailable = storage.hasCurrentGame();
-        boolean newGameAvailable = storage.hasAllDifficulties();
-
-        return new Catalog(resumeAvailable, newGameAvailable);
+  @Override
+  public Game getCurrentGame() throws NotFoundException {
+    try {
+      int[][] board = storage.loadCurrentGame();
+      return new Game(board);
+    } catch (IOException e) {
+      throw new NotFoundException("No current game found");
     }
+  }
 
-    @Override
-    public Game getGame(DifficultyEnum level) throws NotFoundException {
-        try {
-            int[][] loadedBoard = storage.loadGame(level);
-            return new Game(loadedBoard);
-        } catch (IOException e) {
-            throw new NotFoundException("No game found for difficulty: " + level);
-        }
+  @Override
+  public void driveGames(Game sourceGame) throws SolutionInvalidException {
+    try {
+      generator.generateFromSolved(sourceGame.getBoard());
+    } catch (IOException e) {
+      throw new SolutionInvalidException("Failed to generate games: " + e.getMessage());
     }
+  }
 
-    @Override
-    public Game getCurrentGame() throws NotFoundException {
-        try {
-            int[][] savedState = storage.loadCurrentGame();
-            return new Game(savedState);
-        } catch (IOException e) {
-            throw new NotFoundException("No current game found");
-        }
+  @Override
+  public String verifyGame(Game game) {
+    SudokuVerifier.VerificationResult result = verifier.verify(game.getBoard());
+    return result.toFormattedString();
+  }
+
+  @Override
+  public int[][] solveGame(Game game) throws InvalidGameException {
+    return solver.solve(game.getBoard());
+  }
+
+  @Override
+  public void logUserAction(String userAction) throws IOException {
+    String cleaned = userAction.replaceAll("[()]", "").trim();
+    String[] parts = cleaned.split(",");
+
+    if (parts.length == 4) {
+      int x = Integer.parseInt(parts[0].trim());
+      int y = Integer.parseInt(parts[1].trim());
+      int newVal = Integer.parseInt(parts[2].trim());
+      int oldVal = Integer.parseInt(parts[3].trim());
+
+      storage.logMove(x, y, newVal, oldVal);
     }
+  }
 
-    @Override
-    public void driveGames(Game sourceGame) throws SolutionInvalidException {
-        int[][] seedBoard = sourceGame.getBoard();
-        try {
-            generator.generateFromSolved(seedBoard);
-        } catch (IOException ex) {
-            throw new SolutionInvalidException("Failed to generate games: " + ex.getMessage());
-        }
-    }
+  @Override
+  public void updateCurrentGame(Game game) throws IOException {
+    storage.saveCurrentGame(game.getBoard());
+  }
 
-    @Override
-    public String verifyGame(Game game) {
-        return verifier.verify(game.getBoard()).toFormattedString();
-    }
+  @Override
+  public int[] undoLastMove() throws IOException {
+    return storage.undoLastMove();
+  }
 
-    @Override
-    public int[][] solveGame(Game game) throws InvalidGameException {
-        return solver.solve(game.getBoard());
-    }
-
-    @Override
-    public void logUserAction(String userAction) throws IOException {
-        // Expected format: "(x, y, newValue, oldValue)"
-        String cleanInput = userAction.replace("(", "").replace(")", "").trim();
-        String[] tokens = cleanInput.split(",");
-
-        if (tokens.length != 4) {
-            return; // invalid log format, ignore
-        }
-
-        int row = Integer.parseInt(tokens[0].trim());
-        int col = Integer.parseInt(tokens[1].trim());
-        int value = Integer.parseInt(tokens[2].trim());
-        int previous = Integer.parseInt(tokens[3].trim());
-
-        storage.logMove(row, col, value, previous);
-    }
-
-    @Override
-    public void updateCurrentGame(Game game) throws IOException {
-        storage.saveCurrentGame(game.getBoard());
-    }
-
-    @Override
-    public int[] undoLastMove() throws IOException {
-        return storage.undoLastMove();
-    }
-
-    @Override
-    public void markGameComplete(DifficultyEnum difficulty) throws IOException {
-        // Remove the specific difficulty file and clear the active session
-        storage.deleteGame(difficulty);
-        storage.clearCurrentGame();
-    }
+  @Override
+  public void markGameComplete(DifficultyEnum difficulty) throws IOException {
+    storage.deleteGame(difficulty);
+    storage.clearCurrentGame();
+  }
 }

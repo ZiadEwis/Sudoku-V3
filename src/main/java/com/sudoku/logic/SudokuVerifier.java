@@ -1,49 +1,57 @@
 package com.sudoku.logic;
 
-import com.sudoku.model.VerificationState;
-import java.util.HashSet;
-import java.util.Set;
-import java.util.List;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+import com.sudoku.model.VerificationState;
 
 public class SudokuVerifier {
 
   public VerificationResult verify(int[][] board) {
+    //  Check for Rows, Cols, Boxes
+    List<String> invalidPositions = new ArrayList<>();
 
+    // Check rows
+    for (int row = 0; row < 9; row++) {
+      List<String> rowViolations = checkRow(board, row);
+      invalidPositions.addAll(rowViolations);
+    }
+
+    // Check columns
+    for (int col = 0; col < 9; col++) {
+      List<String> colViolations = checkColumn(board, col);
+      invalidPositions.addAll(colViolations);
+    }
+
+    // Check 3x3 subgrids
+    for (int boxRow = 0; boxRow < 3; boxRow++) {
+      for (int boxCol = 0; boxCol < 3; boxCol++) {
+        List<String> boxViolations = checkBox(board, boxRow, boxCol);
+        invalidPositions.addAll(boxViolations);
+      }
+    }
+
+    
+    if (!invalidPositions.isEmpty()) {
+      return new VerificationResult(VerificationState.INVALID, invalidPositions);
+    }
+
+    //  If no violations found, THEN check if it's incomplete
     if (hasZeros(board)) {
       return new VerificationResult(VerificationState.INCOMPLETE, new ArrayList<>());
     }
 
-    List<String> invalidPositions = new ArrayList<>();
 
-    for (int row = 0; row < 9; row++) {
-      List<String> rowInvalid = checkRow(board, row);
-      invalidPositions.addAll(rowInvalid);
-    }
-
-    for (int col = 0; col < 9; col++) {
-      List<String> colInvalid = checkColumn(board, col);
-      invalidPositions.addAll(colInvalid);
-    }
-
-    for (int boxRow = 0; boxRow < 3; boxRow++) {
-      for (int boxCol = 0; boxCol < 3; boxCol++) {
-        List<String> boxInvalid = checkBox(board, boxRow, boxCol);
-        invalidPositions.addAll(boxInvalid);
-      }
-    }
-
-    if (invalidPositions.isEmpty()) {
-      return new VerificationResult(VerificationState.VALID, new ArrayList<>());
-    }
-
-    return new VerificationResult(VerificationState.INVALID, invalidPositions);
+    // If neither, it is VALID
+    return new VerificationResult(VerificationState.VALID, invalidPositions);
   }
 
   private boolean hasZeros(int[][] board) {
-    for (int r = 0; r < 9; r++) {
-      for (int c = 0; c < 9; c++) {
-        if (board[r][c] == 0) {
+    for (int row = 0; row < 9; row++) {
+      for (int col = 0; col < 9; col++) {
+        if (board[row][col] == 0) {
           return true;
         }
       }
@@ -52,44 +60,53 @@ public class SudokuVerifier {
   }
 
   private List<String> checkRow(int[][] board, int row) {
-    List<String> invalid = new ArrayList<>();
+    List<String> violations = new ArrayList<>();
     Set<Integer> seen = new HashSet<>();
 
     for (int col = 0; col < 9; col++) {
-      int cell = board[row][col];
-      if (cell != 0)
-        if (!seen.add(cell))
-          invalid.add(row + "," + col);
+      int value = board[row][col];
+      if (value != 0) {
+        if (!seen.add(value)) {
+          violations.add(row + "," + col);
+        }
+      }
     }
-    return invalid;
+    return violations;
   }
 
   private List<String> checkColumn(int[][] board, int col) {
-    List<String> invalid = new ArrayList<>();
+    List<String> violations = new ArrayList<>();
     Set<Integer> seen = new HashSet<>();
 
     for (int row = 0; row < 9; row++) {
-      int cell = board[row][col];
-      if (cell != 0)
-        if (!seen.add(cell))
-          invalid.add(row + "," + col);
+      int value = board[row][col];
+      if (value != 0) {
+        if (!seen.add(value)) {
+          violations.add(row + "," + col);
+        }
+      }
     }
-    return invalid;
+    return violations;
   }
 
   private List<String> checkBox(int[][] board, int boxRow, int boxCol) {
-    List<String> invalid = new ArrayList<>();
+    List<String> violations = new ArrayList<>();
     Set<Integer> seen = new HashSet<>();
 
-    for (int row = boxRow * 3; row < boxRow * 3 + 3; row++) {
-      for (int col = boxCol * 3; col < boxCol * 3 + 3; col++) {
-        int cell = board[row][col];
-        if (cell != 0)
-          if (!seen.add(cell))
-            invalid.add(row + "," + col);
+    int startRow = boxRow * 3;
+    int startCol = boxCol * 3;
+
+    for (int row = startRow; row < startRow + 3; row++) {
+      for (int col = startCol; col < startCol + 3; col++) {
+        int value = board[row][col];
+        if (value != 0) {
+          if (!seen.add(value)) {
+            violations.add(row + "," + col);
+          }
+        }
       }
     }
-    return invalid;
+    return violations;
   }
 
   public static class VerificationResult {
@@ -110,12 +127,13 @@ public class SudokuVerifier {
     }
 
     public String toFormattedString() {
-      if (state == VerificationState.VALID)
+      if (state == VerificationState.VALID) {
         return "valid";
-      else if (state == VerificationState.INCOMPLETE)
+      } else if (state == VerificationState.INCOMPLETE) {
         return "incomplete";
-      else
+      } else {
         return "invalid " + String.join(" ", invalidPositions);
+      }
     }
   }
 }
